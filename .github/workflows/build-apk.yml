@@ -1,0 +1,86 @@
+name: Build Installable Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Ensure debug keystore exists for signing
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Pakistan Master Test Academy Pro,O=Academy,C=PK"
+          fi
+
+      - name: Accept Android SDK licenses & install required SDK
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" || true
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew || true
+
+      - name: Build signed installable APK & AAB
+        run: |
+          if [ -f ./gradlew ]; then
+            ./gradlew :app:assembleDebug :app:bundleDebug --no-daemon
+          else
+            gradle :app:assembleDebug :app:bundleDebug --no-daemon
+          fi
+
+      - name: Rename output files for easy mobile download
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Pakistan-Master-Test-Academy-Pro.apk
+          cp app/build/outputs/bundle/debug/app-debug.aab Pakistan-Master-Test-Academy-Pro.aab
+
+      - name: Upload APK & AAB as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pakistan-Master-Test-Academy-Pro-APK
+          path: |
+            Pakistan-Master-Test-Academy-Pro.apk
+            Pakistan-Master-Test-Academy-Pro.aab
+
+      - name: Publish direct APK download in GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-latest
+          name: Pakistan Master Test Academy Pro v1.0
+          body: |
+            Installable Android APK (Android 7.0+ / API 24) for **Pakistan Master Test Academy Pro** (`com.pakistan.mastertestacademy.pro`).
+            Tap **Pakistan-Master-Test-Academy-Pro.apk** below to download and install directly on your Android phone.
+          files: |
+            Pakistan-Master-Test-Academy-Pro.apk
+            Pakistan-Master-Test-Academy-Pro.aab
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

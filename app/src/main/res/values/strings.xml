@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Pak Test Academy Pro</string>
+    <string name="brand_full_title">PAKISTAN MASTER TEST ACADEMY PRO</string>
+    <string name="brand_subtitle_ur">پاکستان ماسٹر ٹیسٹ اکیڈمی پرو</string>
+    <string name="tagline_en">Bilingual Exam Prep • NTS • OTS • PPSC • WAPDA • DAE Electrical</string>
+    <string name="tagline_ur">انگریزی اور اردو میں مکمل آف لائن امتحان کی تیاری</string>
+    <string name="disclaimer_practice">Exam-pattern practice set — not an official previous paper.</string>
+</resources>

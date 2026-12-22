@@ -1,0 +1,6 @@
+{
+  "name": "Pak Test Academy Pro",
+  "description": "Offline bilingual (English & Urdu) Pakistan government jobs, NTS, OTS, PPSC, WAPDA, Power Grid Station, and DAE Electrical exam preparation app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
