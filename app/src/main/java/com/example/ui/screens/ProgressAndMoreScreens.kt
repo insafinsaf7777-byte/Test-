@@ -74,7 +74,6 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.urduBodyStyle
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ProgressTrackerScreen(
@@ -297,7 +296,8 @@ fun TestHistoryScreen(
     onOpenResult: (TestResultEntity) -> Unit
 ) {
     BackHandler(onBack = onBack)
-    val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+    val platformLocale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm", platformLocale)
     Column(modifier = Modifier.fillMaxSize().background(NavyDeepest)) {
         AcademyTopBar(title = "My Test Results", subtitleUr = "میرے ٹیسٹ رزلٹ", onBack = onBack)
         if (results.isEmpty()) {
