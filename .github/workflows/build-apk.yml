@@ -22,20 +22,46 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
-
-      - name: Accept Android SDK licenses & install required SDK
+      - name: Configure Android SDK & install API 36 / 37.0
         shell: bash
         run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using ANDROID_SDK_ROOT=$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found; downloading Google command-line tools..."
+            curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            rm -rf /tmp/cmdline-extract "$SDK_ROOT/cmdline-tools/latest"
+            mkdir -p /tmp/cmdline-extract
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-extract
+            mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "$SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          # Accept all Android SDK licenses safely (disable pipefail for `yes`)
           set +o pipefail
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+
+          # Install required platform & build tools (do not fail if minor preview id differs; AGP also auto-downloads)
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0" "build-tools;37.0.0" || true
+
+          echo "=== Installed SDK Platforms ==="
+          ls -la "$SDK_ROOT/platforms/" || true
+          echo "=== Installed Build Tools ==="
+          ls -la "$SDK_ROOT/build-tools/" || true
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare signing keystores (Debug + Release)
         shell: bash
@@ -77,16 +103,24 @@ jobs:
           fi
 
       - name: Make gradlew executable
-        run: chmod +x gradlew || true
+        run: chmod +x gradlew
 
       - name: Build signed Release & Debug APK + AAB
         shell: bash
         run: |
           ./gradlew :app:assembleRelease :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare clean downloadable filenames
+      - name: Verify APK signatures & prepare downloadable files
         shell: bash
         run: |
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            echo "=== Verifying Release APK ==="
+            "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+            echo "=== Verifying Debug APK ==="
+            "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          fi
+
           cp app/build/outputs/apk/release/app-release.apk Pakistan-Master-Test-Academy-Pro-Release.apk
           cp app/build/outputs/bundle/release/app-release.aab Pakistan-Master-Test-Academy-Pro-Release.aab
           cp app/build/outputs/apk/debug/app-debug.apk Pakistan-Master-Test-Academy-Pro-Debug.apk
@@ -111,7 +145,7 @@ jobs:
           body: |
             Signed, installable Android APK (Android 7.0+ / API 24) for **Pakistan Master Test Academy Pro** (`com.pakistan.mastertestacademy.pro`).
             Tap **Pakistan-Master-Test-Academy-Pro-Release.apk** below to download and install directly on your Android phone.
-            *(Note: If you didn't configure custom GitHub Secrets for Play Store upload, this release APK is signed with a one-time generated key suitable for direct phone installation; for Play Store updates use a persistent keystore in GitHub Secrets.)*
+            *(Note: Unless custom GitHub Secrets are configured for Play Store updates, the release APK is signed with a one-time generated key ready for direct installation.)*
           files: |
             Pakistan-Master-Test-Academy-Pro-Release.apk
             Pakistan-Master-Test-Academy-Pro-Release.aab
