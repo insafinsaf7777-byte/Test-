@@ -1,4 +1,4 @@
-name: Build Installable Android APK
+name: Build Signed Android APK & AAB
 
 on:
   push:
@@ -30,10 +30,22 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Ensure debug keystore exists for signing
+      - name: Accept Android SDK licenses & install required SDK
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" || true
+
+      - name: Prepare signing keystores (Debug + Release)
+        shell: bash
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
               -alias androiddebugkey \
@@ -42,45 +54,67 @@ jobs:
               -dname "CN=Pakistan Master Test Academy Pro,O=Academy,C=PK"
           fi
 
-      - name: Accept Android SDK licenses & install required SDK
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" || true
+          if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_PASS" ]; then
+            echo "$SECRET_KEYSTORE_B64" | base64 --decode > my-upload-key.jks
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using user release keystore from GitHub Secrets."
+          else
+            RAND_PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$RAND_PASS"
+            keytool -genkeypair -noprompt \
+              -keystore my-upload-key.jks \
+              -storepass "$RAND_PASS" \
+              -alias upload \
+              -keypass "$RAND_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Pakistan Master Test Academy Pro,O=Academy,C=PK"
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "Generated ephemeral release keystore (alias: upload) for direct APK installation."
+          fi
 
       - name: Make gradlew executable
         run: chmod +x gradlew || true
 
-      - name: Build signed installable APK & AAB
+      - name: Build signed Release & Debug APK + AAB
+        shell: bash
         run: |
-          if [ -f ./gradlew ]; then
-            ./gradlew :app:assembleDebug :app:bundleDebug --no-daemon
-          else
-            gradle :app:assembleDebug :app:bundleDebug --no-daemon
-          fi
+          ./gradlew :app:assembleRelease :app:bundleRelease :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Rename output files for easy mobile download
+      - name: Prepare clean downloadable filenames
+        shell: bash
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Pakistan-Master-Test-Academy-Pro.apk
-          cp app/build/outputs/bundle/debug/app-debug.aab Pakistan-Master-Test-Academy-Pro.aab
+          cp app/build/outputs/apk/release/app-release.apk Pakistan-Master-Test-Academy-Pro-Release.apk
+          cp app/build/outputs/bundle/release/app-release.aab Pakistan-Master-Test-Academy-Pro-Release.aab
+          cp app/build/outputs/apk/debug/app-debug.apk Pakistan-Master-Test-Academy-Pro-Debug.apk
+          ls -lh *.apk *.aab
 
-      - name: Upload APK & AAB as GitHub Actions Artifact
+      - name: Upload APKs & AAB as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pakistan-Master-Test-Academy-Pro-APK
+          name: Pakistan-Master-Test-Academy-Pro-Signed-Build
           path: |
-            Pakistan-Master-Test-Academy-Pro.apk
-            Pakistan-Master-Test-Academy-Pro.aab
+            Pakistan-Master-Test-Academy-Pro-Release.apk
+            Pakistan-Master-Test-Academy-Pro-Release.aab
+            Pakistan-Master-Test-Academy-Pro-Debug.apk
 
       - name: Publish direct APK download in GitHub Releases
+        if: success()
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0-latest
-          name: Pakistan Master Test Academy Pro v1.0
+          name: Pakistan Master Test Academy Pro v1.0 (Signed)
           body: |
-            Installable Android APK (Android 7.0+ / API 24) for **Pakistan Master Test Academy Pro** (`com.pakistan.mastertestacademy.pro`).
-            Tap **Pakistan-Master-Test-Academy-Pro.apk** below to download and install directly on your Android phone.
+            Signed, installable Android APK (Android 7.0+ / API 24) for **Pakistan Master Test Academy Pro** (`com.pakistan.mastertestacademy.pro`).
+            Tap **Pakistan-Master-Test-Academy-Pro-Release.apk** below to download and install directly on your Android phone.
+            *(Note: If you didn't configure custom GitHub Secrets for Play Store upload, this release APK is signed with a one-time generated key suitable for direct phone installation; for Play Store updates use a persistent keystore in GitHub Secrets.)*
           files: |
-            Pakistan-Master-Test-Academy-Pro.apk
-            Pakistan-Master-Test-Academy-Pro.aab
+            Pakistan-Master-Test-Academy-Pro-Release.apk
+            Pakistan-Master-Test-Academy-Pro-Release.aab
+            Pakistan-Master-Test-Academy-Pro-Debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
